@@ -746,6 +746,25 @@ body {
   <div class="nav-tab" id="tab-config" onclick="mostrarSeccion('config', this)">Configuración</div>
 </div>
 
+<!-- Franja fija de meta mensual: vive FUERA de las secciones que se
+     intercambian (sec-clientes, sec-ganancias...), así que se ve en
+     cualquier pestaña. Arranca oculta hasta que actualizarMetaGananciaGlobal_
+     tenga datos reales que mostrar (evita un parpadeo con $0). -->
+<div id="meta-bar" style="display:none;padding:9px 20px;cursor:pointer;border-bottom:1px solid var(--border);" onclick="editarMetaGanancia_()" title="Toca para cambiar tu meta">
+  <div style="max-width:960px;margin:0 auto;display:flex;align-items:center;gap:10px;">
+    <span style="font-size:14px;">🎯</span>
+    <div style="flex:1;min-width:0;">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
+        <span style="font-size:11.5px;font-weight:700;color:var(--text2);">Meta del mes</span>
+        <span style="font-size:11.5px;color:var(--text3);" id="meta-bar-texto">—</span>
+      </div>
+      <div style="background:var(--surface);border-radius:999px;height:6px;margin-top:5px;overflow:hidden;">
+        <div id="meta-bar-fill" style="height:100%;border-radius:999px;width:0%;background:linear-gradient(90deg,#8b5cf6,#6366f1);transition:width .4s;"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- SECCIÓN CLIENTES -->
 <div id="sec-clientes">
   <div id="racha-container" style="max-width:960px;margin:0 auto;padding:14px 20px 0;"></div>
@@ -2198,6 +2217,7 @@ function cargarGanancias() {
       ledgerCargado = true;
       renderGanancias();
       actualizarNotificaciones();
+      actualizarMetaGananciaGlobal_();
     })
     .catch(()=>{
       document.getElementById('ganancias-content').innerHTML = '<div class="error-msg">⚠️ No se pudieron cargar las ganancias.</div>';
@@ -2230,6 +2250,10 @@ function marcarDatosSucios() {
   // ciclos" de la ficha y las notificaciones de dinero mostraban el libro
   // viejo hasta que el usuario entrara a Ganancias.
   ledgerCargado = false;
+  // Refresca el libro YA (no espera a que el usuario entre a Ganancias) para
+  // que la franja fija de meta mensual se actualice justo después de cada
+  // venta, renovación o edición — es lo que la hace sentir "en vivo".
+  cargarLedger();
 }
 
 function showGananciasTab(tab, btn) {
@@ -4524,6 +4548,58 @@ function montoBaseCliente_(c) {
   return (pd.gananciaAmigo || 0) * (pct/100) * factorMeses;
 }
 
+// ===== Meta de ganancia mensual (motivacional, solo tuya) =====
+// Vive en localStorage — cada quien la ve solo en su propio navegador, no
+// se manda al servidor ni se comparte con vendedores. Se muestra en la
+// franja fija "meta-bar" (fuera de las secciones que se intercambian), así
+// que queda visible sin importar en qué pestaña estés, y se refresca sola
+// cada vez que cambia el libro de comisiones (ver marcarDatosSucios y
+// cargarLedger/cargarGanancias).
+const META_GANANCIA_KEY_ = 'meta_ganancia_mensual';
+function metaGananciaMensual_() {
+  const v = parseFloat(localStorage.getItem(META_GANANCIA_KEY_));
+  return (v && v > 0) ? v : 5000;
+}
+function editarMetaGanancia_() {
+  const actual = metaGananciaMensual_();
+  const nuevo = prompt('¿Cuál es tu meta de ganancia para este mes? (MXN)', actual);
+  if (nuevo === null) return;
+  const num = parseFloat(String(nuevo).replace(/[^0-9.]/g,''));
+  if (!num || num <= 0) { toast('Pon un número válido', 'error'); return; }
+  localStorage.setItem(META_GANANCIA_KEY_, String(num));
+  toast('Meta actualizada', 'success', '🎯');
+  actualizarMetaGananciaGlobal_();
+}
+// Recalcula "lo generado este mes" (mismas reglas que el hero de Ganancias:
+// movimientos tipo venta/renovación del libro, fecha en el mes en curso,
+// del vendedor 'yo') y repinta la franja fija. Se llama cada vez que el
+// libro de comisiones (todasComisiones) se refresca desde el servidor.
+function actualizarMetaGananciaGlobal_() {
+  const bar = document.getElementById('meta-bar');
+  if (!bar) return;
+  if (MI_ROL !== 'admin') { bar.style.display = 'none'; return; }
+  const _now = new Date();
+  const _mA = _now.getMonth(), _aA = _now.getFullYear();
+  let generadoMes = 0;
+  (todasComisiones||[]).forEach(m=>{
+    const tipo=(m.tipo||'').toLowerCase();
+    if(tipo!=='venta' && tipo!=='renovacion') return;
+    const f = parseFecha(m.fecha); if(!f) return;
+    if(f.getMonth()===_mA && f.getFullYear()===_aA && (m.vendedor||'').toLowerCase()==='yo'){
+      generadoMes += parseFloat(m.monto)||0;
+    }
+  });
+  const meta = metaGananciaMensual_();
+  const pct = Math.max(0, Math.min(100, (generadoMes/meta)*100));
+  const cumplida = generadoMes >= meta;
+  document.getElementById('meta-bar-texto').textContent =
+    `$${generadoMes.toLocaleString('es-MX',{maximumFractionDigits:0})} de $${meta.toLocaleString('es-MX',{maximumFractionDigits:0})} · ${Math.round(pct)}%${cumplida?' 🎉':''}`;
+  const fill = document.getElementById('meta-bar-fill');
+  fill.style.width = pct + '%';
+  fill.style.background = cumplida ? 'linear-gradient(90deg,#34d399,#10b981)' : 'linear-gradient(90deg,#8b5cf6,#6366f1)';
+  bar.style.display = '';
+}
+
 function renderGanancias() {
   const vendedores = MI_ROL==='admin' ? vendedoresEquipo_() : [MI_VENDEDOR];
   const resumen = {};
@@ -4804,7 +4880,7 @@ function cargarVentasUnicas() {
 // sale de aquí — NO de re-sumar clientes activos.
 function cargarLedger() {
   return postDatos({accion:'leerDatos',tipo:'ledger',key:APP_KEY})
-    .then(res=>{ todasComisiones = res.rows||[]; ledgerCargado = true; actualizarNotificaciones(); })
+    .then(res=>{ todasComisiones = res.rows||[]; ledgerCargado = true; actualizarNotificaciones(); actualizarMetaGananciaGlobal_(); })
     .catch(()=>{ todasComisiones = []; });
 }
 
@@ -5517,17 +5593,24 @@ function generarAliasParaCuenta_() {
     .finally(() => { btn.disabled = false; btn.textContent = '🎭'; });
 }
 
-// Igual que generarAliasParaCuenta_ pero con la cuenta de Relay de CLIENTES,
-// etiquetado con el nombre del cliente que se está dando de alta.
+// Igual que generarAliasParaCuenta_ pero con la cuenta de Relay de CLIENTES.
+// La etiqueta es "Nombre · ID" (ej. "María López · CL-1123") para que ese
+// mismo texto quede puesto en Firefox Relay como nombre del alias — así se
+// ve ahí a qué cliente pertenece sin tener que venir a revisar la hoja.
 function generarAliasParaCliente_() {
   const btn = document.getElementById('btn-relay-nc');
   const nombre = (document.getElementById('n-cliente').value||'').trim() || 'cliente nuevo';
+  const id = (document.getElementById('n-id').value||'').trim();
+  const etq = id ? `${nombre} · ${id}` : nombre;
   btn.disabled = true; btn.textContent = '⏳';
-  postDatos({accion:'generarAliasRelay', key:APP_KEY, tipo:'clientes', etiqueta:nombre, para:nombre, opId:nuevoOpId()}, 0)
+  postDatos({accion:'generarAliasRelay', key:APP_KEY, tipo:'clientes', etiqueta:etq, para:etq, opId:nuevoOpId()}, 0)
     .then(r => {
       if (r.status !== 'ok') throw new Error(r.message||'No se pudo generar');
       document.getElementById('n-correo').value = r.alias;
-      toast('Correo de Relay listo', 'success', '🎭');
+      // A la papelera de inmediato: así se pega directo al crear la cuenta
+      // en la plataforma, sin tener que volver aquí a copiarlo. copiarTexto_
+      // ya muestra su propio toast, así que no se duplica el aviso.
+      copiarTexto_(r.alias, 'Correo copiado — pégalo al crear la cuenta');
     })
     .catch(err => toast(err.message||'No se pudo generar el correo', 'error'))
     .finally(() => { btn.disabled = false; btn.textContent = '🎭'; });
