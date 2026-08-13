@@ -5502,13 +5502,35 @@ function cargarAliasRelay_() {
           <span style="font-size:14px;">${a.tipo==='clientes'?'👤':'🎬'}</span>
           <div style="flex:1;min-width:0;">
             <div onclick="copiarTexto_(${esc(JSON.stringify(a.alias))},'Correo copiado')" style="font-size:12.5px;font-weight:600;cursor:pointer;word-break:break-all;">${esc(a.alias)} 📋</div>
-            <div style="font-size:11px;color:var(--text3);">${esc(a.etiqueta||'sin etiqueta')} · ${esc(a.fecha)} ${esc(a.hora)}</div>
+            <div class="relay-etq-txt" style="font-size:11px;color:var(--text3);">${esc(a.etiqueta||'sin nombre')} · ${esc(a.fecha)} ${esc(a.hora)}</div>
           </div>
+          ${a.relayId ? `<button onclick="renombrarAliasRelay_(this,${esc(JSON.stringify(a.relayId))},${esc(JSON.stringify(a.tipo))},${esc(JSON.stringify(a.etiqueta))})" title="Ponerle nombre a este correo" style="flex-shrink:0;background:none;border:none;font-size:14px;cursor:pointer;color:var(--text3);padding:4px;">✏️</button>` : ''}
         </div>`).join('') + '</div>';
     })
     .catch(() => {
       const cont = document.getElementById('relay-lista');
       if (cont) cont.innerHTML = '<div class="error-msg">⚠️ No se pudo cargar la lista.</div>';
+    });
+}
+
+// Cambia el nombre de un correo ya creado sin salir de la app. Se usa más
+// que la etiqueta al generar: casi siempre se genera al azar y se le pone
+// nombre después, ya con el cliente o la cuenta confirmados.
+function renombrarAliasRelay_(btn, relayId, tipo, etiquetaActual) {
+  const nueva = window.prompt('Nombre para este correo:', etiquetaActual || '');
+  if (nueva === null) return;
+  const etiqueta = nueva.trim();
+  if (etiqueta === (etiquetaActual || '')) return;
+  btn.disabled = true;
+  postDatos({accion:'renombrarAliasRelay', key:APP_KEY, relayId, tipo, etiqueta})
+    .then(r => {
+      if (r.status !== 'ok') throw new Error(r.message || 'No se pudo renombrar');
+      toast('Nombre actualizado', 'success', '✏️');
+      cargarAliasRelay_();
+    })
+    .catch(err => {
+      toast(err.message || 'No se pudo renombrar', 'error');
+      btn.disabled = false;
     });
 }
 
