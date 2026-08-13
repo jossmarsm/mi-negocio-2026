@@ -982,6 +982,14 @@ body {
         <div style="font-size:13px;color:var(--text3);">Selecciona primero un paquete...</div>
       </div>
     </div>
+    <div class="form-group" id="n-correo-wrap" style="display:none;">
+      <label class="form-label">Correo del cliente (Spotify)</label>
+      <div style="display:flex;gap:7px;">
+        <input class="form-input" id="n-correo" placeholder="correo@mozmail.com" style="flex:1;min-width:0;">
+        <button type="button" onclick="generarAliasParaCliente_()" id="btn-relay-nc" title="Genera un correo de Firefox Relay para este cliente" style="flex-shrink:0;background:var(--surface);border:1px solid var(--border-strong);border-radius:12px;padding:0 13px;font-size:16px;cursor:pointer;color:var(--text2);">🎭</button>
+      </div>
+      <div style="font-size:11px;color:var(--text3);margin-top:4px;">Toca 🎭 para crear un correo desechable de Relay con la cuenta de clientes.</div>
+    </div>
     <div class="form-row">
       <div class="form-group">
         <label class="form-label">Fecha de inicio *</label>
@@ -3264,6 +3272,8 @@ function reiniciarFormNuevo_() {
   document.getElementById('n-meses').value='1';
   document.getElementById('n-notas').value='';
   document.getElementById('n-cuentas-selects').innerHTML='<div style="font-size:13px;color:var(--text3);">Selecciona primero un paquete...</div>';
+  document.getElementById('n-correo').value='';
+  document.getElementById('n-correo-wrap').style.display='none';
   document.getElementById('n-renovacion').value='';
   document.getElementById('n-vendedor').value= MI_ROL==='admin' ? 'YO' : MI_VENDEDOR;
   document.getElementById('n-pago').value='PAGADO';
@@ -3330,7 +3340,7 @@ function guardarBorradorNuevo_() {
       bid: borradorActivoId || ('b-' + Math.random().toString(36).slice(2,10)),
       cliente: v('n-cliente'), contacto: v('n-contacto'), paquete: v('n-paquete'),
       meses: v('n-meses'), inicio: v('n-inicio'), vendedor: v('n-vendedor'),
-      pago: v('n-pago'), notas: v('n-notas'),
+      pago: v('n-pago'), notas: v('n-notas'), correo: v('n-correo'),
       cuentas: Array.from(document.querySelectorAll('.n-cuenta-plat')).map(s=>s.value).filter(Boolean),
       opId: nuevoClienteOpId, t: Date.now()
     };
@@ -3417,6 +3427,7 @@ function restaurarBorradorNuevo_(d) {
   document.getElementById('n-cliente').value=d.cliente||'';
   document.getElementById('n-contacto').value=d.contacto||'';
   document.getElementById('n-notas').value=d.notas||'';
+  document.getElementById('n-correo').value=d.correo||'';
   document.getElementById('n-inicio').value=d.inicio||hoyInputLocal();
   document.getElementById('n-pago').value=d.pago||'PAGADO';
   const selV=document.getElementById('n-vendedor');
@@ -3518,6 +3529,7 @@ function actualizarPrecio() {
     document.getElementById('n-meses').value='1';
     document.getElementById('ganancia-preview').style.display='none';
     document.getElementById('n-cuentas-selects').innerHTML='<div style="font-size:13px;color:var(--text3);">Selecciona primero un paquete...</div>';
+    document.getElementById('n-correo-wrap').style.display='none';
     return;
   }
   const p=sel.split('|');
@@ -3525,6 +3537,9 @@ function actualizarPrecio() {
   ajustarMesesAlCombo_('n-meses', p[0]);
   cambioMesesNuevo_();
   cargarCuentasDisponibles(p[0]);
+  // El correo de cliente (para Relay) solo aplica si el combo lleva Spotify.
+  const _plats = detectarPlataformas(p[0]);
+  document.getElementById('n-correo-wrap').style.display = _plats.includes('SPOTIFY') ? '' : 'none';
 }
 // Recalcula precio/ganancia/vencimiento cuando cambia la duración (no toca
 // los selects de cuentas: las plataformas del combo son las mismas).
@@ -3959,6 +3974,7 @@ async function guardarCliente() {
     gananciaAmigo:gananciaAmigo.toFixed(2),
     meses:fm.meses,
     notas:document.getElementById('n-notas').value.trim(),
+    correo:(document.getElementById('n-correo').value||'').trim(),
     opId:nuevoClienteOpId,
     key:APP_KEY
   };
@@ -5221,7 +5237,7 @@ function renderConfig() {
         <div class="form-row">
           <div class="form-group">
             <label class="form-label">Plataforma</label>
-            <select class="form-select" id="nc-plataforma">
+            <select class="form-select" id="nc-plataforma" onchange="actualizarVisibilidadRelayCuenta_()">
               <option>NETFLIX</option>
               <option>SPOTIFY</option>
               <option>YOUTUBE PREM</option>
@@ -5244,7 +5260,7 @@ function renderConfig() {
               <input class="form-input" id="nc-correo" placeholder="correo@mozmail.com" style="flex:1;min-width:0;">
               <button onclick="generarAliasParaCuenta_()" id="btn-relay-cuenta" title="Genera un correo de Firefox Relay y lo pone aquí" style="flex-shrink:0;background:var(--surface);border:1px solid var(--border-strong);border-radius:12px;padding:0 13px;font-size:16px;cursor:pointer;color:var(--text2);">🎭</button>
             </div>
-            <div style="font-size:11px;color:var(--text3);margin-top:4px;">Toca 🎭 para crear un correo desechable de Relay con la cuenta de plataformas.</div>
+            <div id="nc-correo-ayuda" style="font-size:11px;color:var(--text3);margin-top:4px;">Toca 🎭 para crear un correo desechable de Relay con la cuenta de plataformas.</div>
           </div>
           <div class="form-group">
             <label class="form-label">Contraseña</label>
@@ -5336,8 +5352,10 @@ function renderConfig() {
         <div id="relay-resultado"></div>
         <div id="relay-estado" style="font-size:11.5px;color:var(--text3);"></div>
         <div>
-          <div style="font-size:12px;font-weight:700;color:var(--text2);margin:6px 0 8px;">Últimos correos generados</div>
-          <div id="relay-lista"><div class="loading">Cargando...</div></div>
+          <div style="font-size:12px;font-weight:700;color:var(--text2);margin:6px 0 8px;">🎬 Plataformas — últimos generados</div>
+          <div id="relay-lista-plataformas"><div class="loading">Cargando...</div></div>
+          <div style="font-size:12px;font-weight:700;color:var(--text2);margin:14px 0 8px;">👤 Clientes — últimos generados</div>
+          <div id="relay-lista-clientes"><div class="loading">Cargando...</div></div>
         </div>
       </div>
     </div>
@@ -5357,6 +5375,8 @@ function renderConfig() {
         </div>
       </div>
     </div>`;
+  // El select ya existe en el DOM (innerHTML síncrono recién asignado arriba).
+  actualizarVisibilidadRelayCuenta_();
 }
 
 function showConfigTab(tab, btn) {
@@ -5451,12 +5471,28 @@ function generarAliasRelay_(tipo) {
       toast('Correo generado y copiado a tu lista', 'success', '🎭');
       copiarTexto_(r.alias, 'Correo copiado');
       document.getElementById('relay-etq-' + tipo).value = '';
-      cargarAliasRelay_();
+      // Actualiza la UI con lo que ya trajo esta misma respuesta — NO se pide
+      // la lista otra vez al servidor (eso duplicaba el tiempo de espera).
+      const est = document.getElementById('relay-estado');
+      if (est) est.innerHTML = `Llevas <strong>${r.creadosHoy}</strong> correos hoy (el sistema se frena en ${r.topeDiario} para que Relay no pause tus cuentas).`;
+      _relayPrependAlias_({ alias: r.alias, tipo, etiqueta: r.etiqueta, fecha: r.fecha, hora: r.hora });
     })
     .catch(err => {
       res.innerHTML = `<div class="error-msg">⚠️ ${esc(err.message||'No se pudo generar el correo')}</div>`;
     })
     .finally(() => { btn.disabled = false; btn.textContent = textoOriginal; });
+}
+
+// El botón 🎭 y su texto de ayuda solo tienen sentido para Spotify — es la
+// única plataforma donde de verdad hace falta un correo desechable nuevo.
+function actualizarVisibilidadRelayCuenta_() {
+  const sel = document.getElementById('nc-plataforma');
+  const btn = document.getElementById('btn-relay-cuenta');
+  const ayuda = document.getElementById('nc-correo-ayuda');
+  if (!sel || !btn || !ayuda) return;
+  const mostrar = sel.value === 'SPOTIFY';
+  btn.style.display = mostrar ? '' : 'none';
+  ayuda.style.display = mostrar ? '' : 'none';
 }
 
 // Genera un correo de Relay y lo escribe directo en el formulario de cuenta
@@ -5481,6 +5517,57 @@ function generarAliasParaCuenta_() {
     .finally(() => { btn.disabled = false; btn.textContent = '🎭'; });
 }
 
+// Igual que generarAliasParaCuenta_ pero con la cuenta de Relay de CLIENTES,
+// etiquetado con el nombre del cliente que se está dando de alta.
+function generarAliasParaCliente_() {
+  const btn = document.getElementById('btn-relay-nc');
+  const nombre = (document.getElementById('n-cliente').value||'').trim() || 'cliente nuevo';
+  btn.disabled = true; btn.textContent = '⏳';
+  postDatos({accion:'generarAliasRelay', key:APP_KEY, tipo:'clientes', etiqueta:nombre, para:nombre, opId:nuevoOpId()}, 0)
+    .then(r => {
+      if (r.status !== 'ok') throw new Error(r.message||'No se pudo generar');
+      document.getElementById('n-correo').value = r.alias;
+      toast('Correo de Relay listo', 'success', '🎭');
+    })
+    .catch(err => toast(err.message||'No se pudo generar el correo', 'error'))
+    .finally(() => { btn.disabled = false; btn.textContent = '🎭'; });
+}
+
+// Tarjeta de un alias generado. Mismo look para la carga inicial y para el
+// prepend inmediato tras generar uno nuevo (evita que se vean distintos).
+function _relayTintCard_(tipo) {
+  return tipo === 'clientes'
+    ? 'border-color: rgba(139,92,246,0.3); background: rgba(139,92,246,0.06);'
+    : 'border-color: rgba(0,149,246,0.3); background: rgba(0,149,246,0.06);';
+}
+function _relayAliasCardHTML_(a) {
+  return `<div class="cuenta-card" style="padding:10px 13px;display:flex;align-items:center;gap:10px;${_relayTintCard_(a.tipo)}">
+          <span style="font-size:14px;">${a.tipo==='clientes'?'👤':'🎬'}</span>
+          <div style="flex:1;min-width:0;">
+            <div onclick="copiarTexto_(${esc(JSON.stringify(a.alias))},'Correo copiado')" style="font-size:12.5px;font-weight:600;cursor:pointer;word-break:break-all;">${esc(a.alias)} 📋</div>
+            <div style="font-size:11px;color:var(--text3);">${esc(a.etiqueta||'sin etiqueta')} · ${esc(a.fecha)} ${esc(a.hora)}</div>
+          </div>
+        </div>`;
+}
+// Contenedor de la sub-lista (plataformas o clientes) según el tipo.
+function _relayContId_(tipo) {
+  return tipo === 'clientes' ? 'relay-lista-clientes' : 'relay-lista-plataformas';
+}
+// Inserta una tarjeta nueva al PRINCIPIO de su sub-lista, sin pedir nada al
+// servidor. Si la sub-lista todavía muestra el estado vacío, lo reemplaza.
+function _relayPrependAlias_(a) {
+  const cont = document.getElementById(_relayContId_(a.tipo));
+  if (!cont) return;
+  const vacio = cont.querySelector('[data-relay-vacio]');
+  const tarjeta = _relayAliasCardHTML_(a);
+  if (vacio || !cont.querySelector('.cuenta-card')) {
+    cont.innerHTML = '<div style="display:flex;flex-direction:column;gap:6px;">' + tarjeta + '</div>';
+  } else {
+    const lista = cont.querySelector('div[style*="flex-direction:column"]') || cont;
+    lista.insertAdjacentHTML('afterbegin', tarjeta);
+  }
+}
+
 function cargarAliasRelay_() {
   postDatos({accion:'listarAliasRelay', key:APP_KEY})
     .then(r => {
@@ -5490,25 +5577,25 @@ function cargarAliasRelay_() {
       if (r.configurado && !r.configurado.plataformas) faltan.push('plataformas');
       if (r.configurado && !r.configurado.clientes) faltan.push('clientes');
       est.innerHTML = faltan.length
-        ? `⚠️ Falta configurar la API key de la cuenta de <strong>${faltan.join(' y ')}</strong>: córrela una vez con <code>configurarRelay()</code> en Apps Script.`
+        ? `⚠️ Falta la API key de la cuenta de <strong>${faltan.join(' y ')}</strong>. En Apps Script: ⚙️ Configuración del proyecto → Propiedades de la secuencia de comandos → agrega <code>relay_key_${faltan[0]}</code> con la clave que sale en relay.firefox.com → Ajustes.`
         : `Llevas <strong>${r.creadosHoy}</strong> correos hoy (el sistema se frena en ${r.topeDiario} para que Relay no pause tus cuentas).`;
-      const cont = document.getElementById('relay-lista');
-      if (!r.alias || !r.alias.length) {
-        cont.innerHTML = '<div style="font-size:12px;color:var(--text3);">Todavía no has generado ninguno.</div>';
-        return;
-      }
-      cont.innerHTML = '<div style="display:flex;flex-direction:column;gap:6px;">' + r.alias.map(a => `
-        <div class="cuenta-card" style="padding:10px 13px;display:flex;align-items:center;gap:10px;">
-          <span style="font-size:14px;">${a.tipo==='clientes'?'👤':'🎬'}</span>
-          <div style="flex:1;min-width:0;">
-            <div onclick="copiarTexto_(${esc(JSON.stringify(a.alias))},'Correo copiado')" style="font-size:12.5px;font-weight:600;cursor:pointer;word-break:break-all;">${esc(a.alias)} 📋</div>
-            <div style="font-size:11px;color:var(--text3);">${esc(a.etiqueta||'sin etiqueta')} · ${esc(a.fecha)} ${esc(a.hora)}</div>
-          </div>
-        </div>`).join('') + '</div>';
+      const contPlat = document.getElementById('relay-lista-plataformas');
+      const contCli = document.getElementById('relay-lista-clientes');
+      const alias = r.alias || [];
+      const plat = alias.filter(a => a.tipo !== 'clientes');
+      const cli = alias.filter(a => a.tipo === 'clientes');
+      contPlat.innerHTML = plat.length
+        ? '<div style="display:flex;flex-direction:column;gap:6px;">' + plat.map(_relayAliasCardHTML_).join('') + '</div>'
+        : '<div data-relay-vacio style="font-size:12px;color:var(--text3);">Todavía no has generado ninguno.</div>';
+      contCli.innerHTML = cli.length
+        ? '<div style="display:flex;flex-direction:column;gap:6px;">' + cli.map(_relayAliasCardHTML_).join('') + '</div>'
+        : '<div data-relay-vacio style="font-size:12px;color:var(--text3);">Todavía no has generado ninguno.</div>';
     })
     .catch(() => {
-      const cont = document.getElementById('relay-lista');
-      if (cont) cont.innerHTML = '<div class="error-msg">⚠️ No se pudo cargar la lista.</div>';
+      const contPlat = document.getElementById('relay-lista-plataformas');
+      const contCli = document.getElementById('relay-lista-clientes');
+      if (contPlat) contPlat.innerHTML = '<div class="error-msg">⚠️ No se pudo cargar la lista.</div>';
+      if (contCli) contCli.innerHTML = '<div class="error-msg">⚠️ No se pudo cargar la lista.</div>';
     });
 }
 
